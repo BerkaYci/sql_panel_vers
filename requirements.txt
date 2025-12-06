@@ -1,0 +1,42 @@
+# SQL Panel - Veritabanı Yönetim Sistemi
+# Python 3.8+ gerekli
+
+# === ZORUNLU BAĞIMLILIKLAR ===
+pandas>=2.0.0
+openpyxl>=3.1.0
+
+# === VERİTABANI DESTEĞİ ===
+# SQLite - Python ile birlikte gelir (ek kurulum gereksiz)
+
+# MySQL desteği için (opsiyonel):
+# mysql-connector-python>=8.0.0
+
+# PostgreSQL desteği için (opsiyonel):
+# psycopg2-binary>=2.9.0
+
+# SQL Server desteği için (opsiyonel):
+# pyodbc>=4.0.0
+
+# === MODERN UI (Opsiyonel - Önerilen) ===
+# CustomTkinter - Modern Tkinter teması
+# customtkinter>=5.2.0
+
+# PyQt6 - Profesyonel UI için alternatif
+# PyQt6>=6.5.0
+
+# === GELİŞTİRME ARAÇLARI (Opsiyonel) ===
+# pytest>=7.0.0          # Test framework
+# black>=23.0.0          # Kod formatlama
+# flake8>=6.0.0          # Linting
+# mypy>=1.0.0            # Type checking
+
+# === DAĞITIM (Opsiyonel) ===
+# pyinstaller>=5.0.0     # Executable oluşturma
+# auto-py-to-exe>=2.0.0  # GUI ile exe oluşturma
+
+# === EK ÖZELLİKLER (Opsiyonel) ===
+# matplotlib>=3.7.0      # Grafik/Görselleştirme
+# sqlalchemy>=2.0.0      # ORM desteği
+# cryptography>=40.0.0   # Şifreleme
+# paramiko>=3.0.0        # SSH Tunnel desteği
+
