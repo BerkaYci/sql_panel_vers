@@ -13,6 +13,7 @@ class SQLSecurityValidator:
     """SQL sorgu güvenlik doğrulayıcı"""
     
     # Tehlikeli SQL anahtar kelimeleri
+    # NOT: -- ve /* */ yorumları SQL'de meşru kullanımdır, engellenmemeli!
     DANGEROUS_KEYWORDS = [
         'DROP DATABASE',
         'DROP SCHEMA',
@@ -23,13 +24,21 @@ class SQLSecurityValidator:
         'EXECUTE ',
         'xp_cmdshell',
         'sp_executesql',
-        '--',  # SQL comment injection
-        ';--',
-        '/*',  # Block comment
-        '*/',
         'WAITFOR DELAY',
         'BENCHMARK(',
         'SLEEP(',
+    ]
+    
+    # SQL Injection pattern'leri (bunlar tehlikeli)
+    INJECTION_PATTERNS = [
+        "'; --",      # String sonlandırıp yorum
+        "' OR '1'='1",  # Classic injection
+        "' OR 1=1",
+        "1=1; --",
+        "'; DROP",    # Injection + DROP
+        "'; DELETE",
+        "'; UPDATE",
+        "UNION SELECT NULL",
     ]
     
     # İzin verilen SQL komutları (whitelist)
@@ -59,33 +68,61 @@ class SQLSecurityValidator:
         
         query_upper = query.upper().strip()
         
+        # Yorumları temizle (-- ve /* */ meşru SQL yorumlarıdır)
+        query_without_comments = cls._remove_sql_comments(query)
+        query_clean_upper = query_without_comments.upper()
+        
         # Tehlikeli anahtar kelime kontrolü
         for keyword in cls.DANGEROUS_KEYWORDS:
-            if keyword.upper() in query_upper:
+            if keyword.upper() in query_clean_upper:
                 return False, 'danger', f"🚫 Güvenlik: '{keyword}' kullanımı engellendi!"
         
-        # Birden fazla statement kontrolü (SQL injection belirtisi)
-        # Noktalı virgül sonrası yeni komut varsa tehlikeli
-        statements = [s.strip() for s in query.split(';') if s.strip()]
+        # SQL Injection pattern kontrolü
+        for pattern in cls.INJECTION_PATTERNS:
+            if pattern.upper() in query_upper:
+                return False, 'danger', f"🚫 Güvenlik: Şüpheli pattern tespit edildi!"
+        
+        # Birden fazla statement kontrolü
+        # Yorumları çıkardıktan sonra kontrol et
+        statements = [s.strip() for s in query_without_comments.split(';') if s.strip()]
         if len(statements) > 1:
             # Her statement'ı kontrol et
             for stmt in statements:
-                if not any(stmt.upper().startswith(cmd) for cmd in cls.ALLOWED_COMMANDS):
+                stmt_upper = stmt.upper().strip()
+                if stmt_upper and not any(stmt_upper.startswith(cmd) for cmd in cls.ALLOWED_COMMANDS):
                     return False, 'danger', "🚫 Çoklu sorgu tespit edildi! Bu güvenlik riski oluşturabilir."
             return True, 'warning', "⚠️ Çoklu sorgu tespit edildi. Dikkatli olun."
         
-        # İzin verilen komut kontrolü
-        is_allowed = any(query_upper.startswith(cmd) for cmd in cls.ALLOWED_COMMANDS)
-        if not is_allowed:
+        # İzin verilen komut kontrolü (yorumsuz sorgu üzerinde)
+        # Boş satırları ve yorumları atla
+        first_command = query_clean_upper.strip()
+        is_allowed = any(first_command.startswith(cmd) for cmd in cls.ALLOWED_COMMANDS)
+        if not is_allowed and first_command:
             return False, 'danger', f"🚫 Bu sorgu türü desteklenmiyor!"
         
         # Union injection kontrolü
-        if 'UNION' in query_upper and 'SELECT' in query_upper:
-            union_count = query_upper.count('UNION')
+        if 'UNION' in query_clean_upper and 'SELECT' in query_clean_upper:
+            union_count = query_clean_upper.count('UNION')
             if union_count > 2:
                 return True, 'warning', "⚠️ Çoklu UNION tespit edildi. Sorguyu kontrol edin."
         
         return True, 'safe', "✅ Sorgu güvenli görünüyor."
+    
+    @classmethod
+    def _remove_sql_comments(cls, query: str) -> str:
+        """
+        SQL yorumlarını temizle (validasyon için)
+        -- tek satır yorumları ve /* */ blok yorumları
+        """
+        import re
+        
+        # Blok yorumları kaldır /* ... */
+        query = re.sub(r'/\*.*?\*/', '', query, flags=re.DOTALL)
+        
+        # Tek satır yorumları kaldır -- ...
+        query = re.sub(r'--.*$', '', query, flags=re.MULTILINE)
+        
+        return query
     
     @classmethod
     def validate_identifier(cls, name: str) -> Tuple[bool, str]:
