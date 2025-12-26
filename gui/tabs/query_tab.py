@@ -15,6 +15,12 @@ from utils.performance_optimizer import (
     ProgressiveLoader
 )
 
+# SQL Syntax Highlighter
+from utils.sql_highlighter import SQLHighlighter
+
+# Treeview yardımcıları
+from utils.treeview_utils import TreeviewHelper, auto_fit_treeview
+
 from config.settings import *
 from utils.excel_handler import ExcelHandler
 from utils.csv_handler import CSVHandler
@@ -40,13 +46,13 @@ class QueryTab:
 
     def setup_ui(self):
         """UI bileşenlerini oluştur - OPTİMİZE EDİLMİŞ"""
-        # Database selector
-        db_select_frame = tk.Frame(self.frame, bg=COLORS['bg_medium'], height=40)
+        # Database selector (Koyu tema)
+        db_select_frame = tk.Frame(self.frame, bg=COLORS['bg_dark'], height=40)
         db_select_frame.pack(fill="x", padx=5, pady=(5, 0))
         db_select_frame.pack_propagate(False)
 
         tk.Label(db_select_frame, text=f"{ICONS['database']} Sorgu Veritabanı:",
-                bg=COLORS['bg_medium'], fg=COLORS['text_white'],
+                bg=COLORS['bg_dark'], fg=COLORS['text_light'],
                 font=FONTS['subtitle']).pack(side="left", padx=10, pady=10)
 
         self.query_db_var = tk.StringVar()
@@ -70,8 +76,8 @@ class QueryTab:
         text_frame.pack(fill="both", expand=True)
 
         self.text_query = tk.Text(text_frame, height=12, font=FONTS['code'], wrap="none",
-                                 bg=COLORS['bg_dark'], fg=COLORS['text_light'],
-                                 insertbackground="white")
+                                 bg='#1E1E1E', fg='#D4D4D4',
+                                 insertbackground="white", padx=5, pady=5)
 
         query_scroll_y = ttk.Scrollbar(text_frame, orient="vertical", command=self.text_query.yview)
         query_scroll_x = ttk.Scrollbar(text_frame, orient="horizontal", command=self.text_query.xview)
@@ -83,6 +89,18 @@ class QueryTab:
 
         text_frame.grid_rowconfigure(0, weight=1)
         text_frame.grid_columnconfigure(0, weight=1)
+        
+        # 🎨 SQL Syntax Highlighting
+        self.sql_highlighter = SQLHighlighter(self.text_query, theme="dark")
+
+        # ⌨️ Keyboard Shortcuts
+        self.text_query.bind('<F5>', lambda e: self.run_query())
+        self.text_query.bind('<Control-Return>', lambda e: self.run_query())
+        self.text_query.bind('<Control-l>', lambda e: self.clear_query())
+        self.text_query.bind('<Control-L>', lambda e: self.clear_query())
+        
+        # Ana pencereye de bind et (text widget focus olmasa bile çalışsın)
+        self.frame.bind_all('<F5>', lambda e: self._handle_f5(e))
 
         # Query controls
         query_controls = tk.Frame(left_panel)
@@ -100,49 +118,51 @@ class QueryTab:
         tk.Button(query_controls, text=f"{ICONS['save']} Kaydet", command=self.save_query,
                  bg=COLORS['dark'], fg=COLORS['text_white'], padx=15).pack(side="left", padx=2)
 
-        # Right panel - Quick queries
-        right_panel = tk.Frame(top_section, width=300)
+        # Right panel - Quick queries (Kompakt dropdown olarak)
+        right_panel = tk.Frame(top_section, width=220)
         right_panel.pack(side="right", fill="y", padx=(10, 0))
         right_panel.pack_propagate(False)
 
         tk.Label(right_panel, text="🚀 Hızlı Sorgular:", font=FONTS['subtitle']).pack(anchor="w")
-
-        for text, query in QUICK_QUERIES:
+        
+        # Dropdown ile hızlı sorgu seçimi (butonlar yerine)
+        self.quick_query_var = tk.StringVar(value="Sorgu seçin...")
+        quick_queries_names = [text for text, query in QUICK_QUERIES]
+        
+        quick_combo = ttk.Combobox(right_panel, textvariable=self.quick_query_var,
+                                   values=quick_queries_names, width=25, state="readonly")
+        quick_combo.pack(fill="x", pady=5)
+        quick_combo.bind('<<ComboboxSelected>>', self._on_quick_query_select)
+        
+        # Sadece en çok kullanılan 3 sorgu buton olarak
+        popular_queries = QUICK_QUERIES[:3]  # İlk 3 sorgu
+        for text, query in popular_queries:
             btn = tk.Button(right_panel, text=text,
                           command=lambda q=query: self.insert_query(q),
                           bg=COLORS['bg_medium'], fg=COLORS['text_white'],
-                          anchor="w", padx=10)
+                          anchor="w", padx=8, font=FONTS['small'])
             btn.pack(fill="x", pady=1)
+        
+        # Kısa bilgi metni
+        tk.Label(right_panel,
+                text="💡 F5: Çalıştır | Ctrl+L: Temizle",
+                font=FONTS['small'], fg=COLORS['text_gray']).pack(pady=10)
 
-        # 🚀 YENİ: Query optimization info
-        opt_frame = tk.Frame(right_panel, bg=COLORS['bg_light'])
-        opt_frame.pack(fill="x", pady=10, padx=5)
-
-        tk.Label(opt_frame, text="⚡ Akıllı Optimizasyon",
-                bg=COLORS['bg_light'], font=FONTS['subtitle'],
-                fg=COLORS['primary']).pack(pady=5)
-
-        tk.Label(opt_frame,
-                text="• Büyük sonuçlar otomatik limit\n"
-                     "• Sayfalama ile hızlı yükleme\n"
-                     "• Performans takibi aktif",
-                bg=COLORS['bg_light'], font=FONTS['small'],
-                fg=COLORS['text_gray'], justify="left").pack(padx=5, pady=5)
-
-        # 🚀 YENİ: Result info bar (sonuç bilgisi)
-        result_info_frame = tk.Frame(self.frame, bg=COLORS['bg_light'], height=35)
+        # Result info bar (sonuç bilgisi) - Koyu tema
+        result_info_frame = tk.Frame(self.frame, bg=COLORS['bg_medium'], height=35)
         result_info_frame.pack(fill="x", padx=5, pady=5)
         result_info_frame.pack_propagate(False)
 
         self.result_info_label = tk.Label(result_info_frame,
                                           text="📊 Sorgu çalıştırılmadı",
-                                          bg=COLORS['bg_light'],
+                                          bg=COLORS['bg_medium'],
+                                          fg=COLORS['text_light'],
                                           font=FONTS['normal'])
         self.result_info_label.pack(side="left", padx=10, pady=5)
 
         self.performance_label = tk.Label(result_info_frame,
                                          text="",
-                                         bg=COLORS['bg_light'],
+                                         bg=COLORS['bg_medium'],
                                          font=FONTS['small'],
                                          fg=COLORS['text_gray'])
         self.performance_label.pack(side="right", padx=10, pady=5)
@@ -172,10 +192,32 @@ class QueryTab:
         tree_frame.grid_rowconfigure(0, weight=1)
         tree_frame.grid_columnconfigure(0, weight=1)
 
+    def _handle_f5(self, event=None):
+        """F5 tuşu için global handler - sadece bu sekme aktifse çalıştır"""
+        # Sadece SQL Sorguları sekmesi aktifse çalıştır
+        try:
+            current_tab = self.main.notebook.index(self.main.notebook.select())
+            if current_tab == 0:  # SQL Sorguları ilk sekme
+                self.run_query()
+                return "break"
+        except:
+            pass
+        return None
+
+    def _on_quick_query_select(self, event=None):
+        """Hızlı sorgu dropdown seçildiğinde"""
+        selected = self.quick_query_var.get()
+        for text, query in QUICK_QUERIES:
+            if text == selected:
+                self.insert_query(query)
+                break
+    
     def insert_query(self, query: str):
-        """Sorgu metnini editöre ekle - AYNEN KALIYOR"""
+        """Sorgu metnini editöre ekle"""
         self.text_query.delete("1.0", tk.END)
         self.text_query.insert("1.0", query)
+        # Renklendirmeyi uygula
+        self.sql_highlighter.highlight_all()
 
     def clear_query(self):
         """Sorgu ve sonuçları temizle - AYNEN KALIYOR"""
@@ -291,7 +333,11 @@ class QueryTab:
 
         for col in columns:
             self.tree.heading(col, text=col)
-            self.tree.column(col, width=120, anchor="center")
+            self.tree.column(col, width=120, anchor="center", minwidth=80)
+        
+        # 📐 Sütun genişliklerini otomatik ayarla
+        TreeviewHelper.auto_resize_columns(self.tree, columns, rows)
+        TreeviewHelper.setup_resizable_columns(self.tree)
 
         # 🚀 YENİ: Progresif yükleme için chunk'lara böl
         total_rows = len(rows)
@@ -587,14 +633,19 @@ class QueryTab:
                                f"Excel içe aktarılamadı:\n{str(e)}")
 
     def update_db_combo(self):
-        """Veritabanı listesini güncelle - AYNEN KALIYOR"""
+        """Veritabanı listesini güncelle"""
         db_list = self.main.db_manager.get_database_list()
         self.query_db_combo['values'] = db_list
 
-        if self.main.db_manager.active_db:
-            self.query_db_combo.set(self.main.db_manager.active_db)
-        elif db_list:
-            self.query_db_combo.set(db_list[0])
+        # Mevcut seçim listede yoksa veya boşsa aktif DB'yi seç
+        current_selection = self.query_db_var.get()
+        if not current_selection or current_selection not in db_list:
+            if self.main.db_manager.active_db:
+                self.query_db_combo.set(self.main.db_manager.active_db)
+            elif db_list:
+                self.query_db_combo.set(db_list[0])
+            else:
+                self.query_db_combo.set("")
 
     def refresh_saved_queries(self):
         """Kaydedilmiş sorgu listesini güncelle - YENİ METOD"""
